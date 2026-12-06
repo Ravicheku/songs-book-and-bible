@@ -2,7 +2,7 @@
 <html lang="te">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="TIRUVURU LEF">
@@ -38,7 +38,7 @@
     --header-bg: linear-gradient(135deg, #050811 0%, #172554 100%);
     --shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
   }
-  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
   html, body {
     margin: 0;
     padding: 0;
@@ -211,7 +211,7 @@
   }
   .idx-title {
     flex: 1;
-    font-size: 14.5px;
+    font-size: calc(var(--ios-font, 17px) * 0.88);
     font-weight: 700;
     line-height: 1.35;
     word-break: break-word;
@@ -354,10 +354,11 @@
 
 <div id="songsView">
   <div class="filter-bar">
-    <div class="cat-3">
+    <div style="display:grid; grid-template-columns:1fr 1fr 1fr auto; gap:5px; align-items:center;">
       <button class="cat-btn active" id="btnTel" onclick="selectSongCat('tel')">తెలుగు</button>
       <button class="cat-btn" id="btnEng" onclick="selectSongCat('eng')">Hymns</button>
       <button class="cat-btn" id="btnCho" onclick="selectSongCat('cho')">Choruses</button>
+      <button class="cat-btn active" id="btnSortToggle" style="padding:7px 8px; background:var(--gold-soft); color:var(--gold); border-color:var(--gold);" onclick="toggleSongSortMode()">అ-హ / A-Z</button>
     </div>
     <div class="search-line">
       <input type="number" id="numFilter" class="num-box" placeholder="No #" min="1" oninput="renderSongsIndex()">
@@ -534,6 +535,21 @@ function strictSongBody(s, cat) {
   return (s.cl || '').trim();
 }
 
+let songSortMode = 'alpha'; // 'alpha' (అ-హ / A-Z) or 'num' (1-9 #)
+
+function toggleSongSortMode() {
+  songSortMode = songSortMode === 'alpha' ? 'num' : 'alpha';
+  const btn = document.getElementById('btnSortToggle');
+  if (btn) {
+    btn.textContent = songSortMode === 'alpha' ? 'అ-హ / A-Z' : '1-9 #';
+  }
+  renderSongsIndex();
+}
+
+function cleanAlphaTitle(title) {
+  return String(title || '').replace(/^[0-9౧-౯\s\.\-\)\(:]+/, '').trim();
+}
+
 function renderSongsIndex() {
   const numQ = document.getElementById('numFilter').value.trim();
   const txtQ = document.getElementById('txtFilter').value.trim().toLowerCase();
@@ -548,11 +564,34 @@ function renderSongsIndex() {
     return true;
   });
 
+  if (songSortMode === 'alpha') {
+    const loc = songCat === 'tel' ? 'te' : 'en';
+    items.sort((a, b) => {
+      const ta = cleanAlphaTitle(strictSongTitle(a, songCat));
+      const tb = cleanAlphaTitle(strictSongTitle(b, songCat));
+      return ta.localeCompare(tb, loc, { sensitivity: 'base' });
+    });
+  } else {
+    items.sort((a, b) => a.n - b.n);
+  }
+
   document.getElementById('topCount').textContent = `${items.length}`;
   listEl.innerHTML = '';
 
+  let lastLetter = '';
   items.forEach(s => {
     const t = strictSongTitle(s, songCat);
+    if (songSortMode === 'alpha' && !numQ && !txtQ) {
+      const ct = cleanAlphaTitle(t);
+      const firstChar = ct ? Array.from(ct)[0].toUpperCase() : '#';
+      if (firstChar && firstChar !== lastLetter) {
+        lastLetter = firstChar;
+        const hdr = document.createElement('div');
+        hdr.style.cssText = 'font-size:12px; font-weight:900; color:var(--gold); padding:6px 4px 2px; margin-top:4px; border-bottom:1px solid var(--border);';
+        hdr.textContent = firstChar;
+        listEl.appendChild(hdr);
+      }
+    }
     const row = document.createElement('div');
     row.className = 'index-item';
     row.innerHTML = `<div class="idx-num">#${s.n}</div><div class="idx-title">${esc(t)}</div>`;
@@ -560,6 +599,17 @@ function renderSongsIndex() {
     listEl.appendChild(row);
   });
 }
+
+// Block iOS Safari pinch-to-zoom & double-tap page zoom so only A- / A+ text zoom buttons resize text
+document.addEventListener('gesturestart', e => e.preventDefault());
+document.addEventListener('gesturechange', e => e.preventDefault());
+document.addEventListener('gestureend', e => e.preventDefault());
+let lastTouchEnd = 0;
+document.addEventListener('touchend', e => {
+  const now = Date.now();
+  if (now - lastTouchEnd <= 300) e.preventDefault();
+  lastTouchEnd = now;
+}, { passive: false });
 
 function openSong(s) {
   const body = strictSongBody(s, songCat);
